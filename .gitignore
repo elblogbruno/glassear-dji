@@ -1,0 +1,5 @@
+__pycache__/
+*.bin
+*.h264
+*.h265
+rc_strings.json
