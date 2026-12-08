@@ -4,6 +4,6 @@
 cd /home/radxa
 pkill -f "python3 /home/radxa/hud[.]py"; pkill -f "python3 /home/radxa/aoa_[g]adget"; pkill -f "hud_[l]oop"
 sleep 2
-PROXY=1 UDC=4100000.udc-controller nohup python3 /home/radxa/aoa_gadget.py > /home/radxa/aoa.log 2>&1 &
+PROXY=1 RCLOG=${RCLOG:-} UDC=4100000.udc-controller nohup python3 /home/radxa/aoa_gadget.py > /home/radxa/aoa.log 2>&1 &
 export DISPLAY=:0 XAUTHORITY=$(ls /var/run/sddm/* | head -1)
 nohup sh -c 'while :; do python3 /home/radxa/hud.py; sleep 1; done # hud_loop' > /home/radxa/hud.log 2>&1 &

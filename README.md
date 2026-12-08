@@ -26,6 +26,11 @@ The RC-N1 controller is a USB host and expects an Android phone in **Android Ope
   | `09/08` | Link quality |
   | `06/1e` | Controller battery |
 
+- **Controller shutter button without a phone:** the button state is bit `0x40` of byte 12 in the controller's `06/05` packet (sent about 10 times per second). DJI Fly reads that bit and sends the camera command itself. With no phone attached, `aoa_gadget.py` does the same:
+  - **Short press:** take a photo (`02/01 01`).
+  - **Long press (more than 1 s):** start recording (`02/e1 01` to switch to video mode, then `02/02 01`) or stop it (`02/02 00`, then `02/e1 05` to switch back to photo mode).
+  - The HUD shows `● REC` while recording.
+- **Third USB channel:** frames starting `55 cc 30 75` appear once DJI Fly is connected (file and thumbnail transfer). They are recognised and skipped.
 - **Viewer** (`hud.py`): GStreamer with hardware decoding (OMX/Cedar VPU). The HUD is drawn with cairo, and Xv scales the image to fullscreen.
 
 ## Hardware
@@ -46,6 +51,8 @@ To start the pieces separately:
 sudo sh -c "cd /home/radxa; UDC=4100000.udc-controller python3 aoa_gadget.py"   # add PROXY=1 for the phone
 sudo DISPLAY=:0 XAUTHORITY=$(ls /var/run/sddm/*) python3 hud.py
 ```
+
+`RCLOG=/path` (for example `sudo env RCLOG=/home/radxa/rc_ts.log /home/radxa/start.sh`) logs every packet from the controller with a timestamp. Use it to find new commands.
 
 `/tmp/dji_cmd` accepts commands, one per line:
 - `dst type set id [payload_hex]`: send a raw DUML packet.

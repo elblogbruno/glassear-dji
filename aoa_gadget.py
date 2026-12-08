@@ -100,6 +100,7 @@ def ep0_loop(ep0):
 
 RC_STRINGS = {}
 TSLOG = open("/home/radxa/fly_ts.log", "a")
+RCLOG = open(os.environ["RCLOG"], "a", buffering=1) if os.environ.get("RCLOG") else None
 
 
 def reenumerate_accessory():
@@ -115,6 +116,7 @@ def reenumerate_accessory():
 FIFO = "/tmp/dji_video"   # Annex B (H.264/H.265) para ffplay
 READSZ = int(os.environ.get("READSZ", "512"))  # musb (OTG) pierde datos con lecturas > 512
 CH_DUML, CH_VIDEO = 0x49, 0x4A
+FRAMES = {(CH_DUML, 0x57), (CH_VIDEO, 0x57), (0x30, 0x75)}  # (canal, 4º byte) de las cabeceras 55 cc
 
 
 def crc(data, init, poly):
@@ -257,12 +259,12 @@ def rx_loop(ep_in):
             continue
         j = 0
         while j + 8 <= len(buf):
-            if not (buf[j:j + 2] == b"\x55\xcc" and buf[j + 3] == 0x57 and buf[j + 2] in (CH_DUML, CH_VIDEO)):
+            if not (buf[j:j + 2] == b"\x55\xcc" and (buf[j + 2], buf[j + 3]) in FRAMES):
                 # relleno a 512 (no siempre está) o basura: buscar la siguiente cabecera
                 k = j
                 while True:
                     k = buf.find(b"\x55\xcc", k + 1)
-                    if k < 0 or (k + 3 < len(buf) and buf[k + 3] == 0x57):
+                    if k < 0 or (k + 3 < len(buf) and tuple(buf[k + 2:k + 4]) in FRAMES):
                         break
                 end = k if k >= 0 else len(buf) - 3
                 if buf[j:end].strip(b"\0"):
@@ -283,19 +285,68 @@ def rx_loop(ep_in):
                 vid.write(body)
                 if b"\x00\x00\x00\x01\x40\x01" in body:
                     TSLOG.write(f"{time.time():.3f} VPS\n"); TSLOG.flush()
-            elif ch == CH_DUML and len(body) >= 13:
-                if out:
-                    out.write(body)
-                src, dst, seq, typ, cset, cid = struct.unpack_from("<BBHBBB", body, 4)
-                telemetry.parse(cset, cid, body[11:-2])
-                telemetry.maybe_write()
-                if typ & 0x60 and not typ & 0x80 and PHONE.ep_out is None:  # pide ACK (si no hay móvil)
-                    send(ep_in, wrap(duml(dst, src, seq, 0x80, cset, cid, b"\x00")))
-                    n["ack"] += 1
+            elif ch == 0x30 and RCLOG:  # canal que aparece con DJI Fly (¿miniaturas?): solo registrar
+                RCLOG.write(f"{time.time():.3f} CH30 len={ln} {body[:48].hex()}\n")
+            elif ch == CH_DUML:
+                k = 0  # un bloque puede llevar varios paquetes DUML seguidos
+                while k + 13 <= len(body) and body[k] == 0x55:
+                    dl = struct.unpack_from("<H", body, k + 1)[0] & 0x3FF
+                    if dl < 13:
+                        break
+                    handle_duml(ep_in, body[k:k + dl], out, n)
+                    n["multi"] += k > 0
+                    k += dl
         buf = buf[min(j, len(buf)):]
         if time.time() - last > 2:
             last = time.time()
             print(f"duml={n[CH_DUML]} video={n[CH_VIDEO]} ({vid.bytes // 1024} KiB) acks={n['ack']} otros={dict((k, v) for k, v in n.items() if k not in (CH_DUML, CH_VIDEO, 'ack'))}", flush=True)
+
+
+BTN = {"t": None, "rec": False, "seq": 0x6000}
+
+
+def cam(ep_in, cid, payload):
+    """Orden a la cámara (0x01, set 02) como las que manda DJI Fly."""
+    BTN["seq"] = (BTN["seq"] + 1) & 0xFFFF
+    send(ep_in, wrap(duml(0x02, 0x01, BTN["seq"], 0x40, 0x02, cid, payload)))
+
+
+def rc_button(ep_in, p):
+    """Botón foto/vídeo del mando sin móvil (06/05 byte 12, bit 0x40): corto = foto, largo (>1 s) = grabar/parar."""
+    down = p[12] & 0x40
+    if down and BTN["t"] is None:
+        BTN["t"] = time.time()
+    elif not down and BTN["t"] is not None:
+        held, BTN["t"] = time.time() - BTN["t"], None
+        if held < 1:
+            cam(ep_in, 0x01, b"\x01")  # 02/01: foto
+            print("botón: foto", flush=True)
+        elif not BTN["rec"]:
+            cam(ep_in, 0xE1, b"\x01")  # 02/e1 01: modo vídeo
+            threading.Timer(0.7, cam, (ep_in, 0x02, b"\x01")).start()  # 02/02 01: grabar
+            BTN["rec"] = True
+            print("botón: grabar", flush=True)
+        else:
+            cam(ep_in, 0x02, b"\x00")  # 02/02 00: parar
+            threading.Timer(0.7, cam, (ep_in, 0xE1, b"\x05")).start()  # 02/e1 05: volver a modo foto
+            BTN["rec"] = False
+            print("botón: parar", flush=True)
+        telemetry.T["rec"] = BTN["rec"]
+
+
+def handle_duml(ep_in, body, out, n):
+    if out:
+        out.write(body)
+    src, dst, seq, typ, cset, cid = struct.unpack_from("<BBHBBB", body, 4)
+    if RCLOG:  # depuración: todo lo que llega del mando, con marca de tiempo
+        RCLOG.write(f"{time.time():.3f} {src:02x}->{dst:02x} t={typ:02x} {cset:02x}/{cid:02x} {body[11:-2].hex()}\n")
+    telemetry.parse(cset, cid, body[11:-2])
+    telemetry.maybe_write()
+    if (src, cset, cid) == (0x06, 0x06, 0x05) and len(body) >= 26 and PHONE.ep_out is None:
+        rc_button(ep_in, body[11:-2])
+    if typ & 0x60 and not typ & 0x80 and PHONE.ep_out is None:  # pide ACK (si no hay móvil)
+        send(ep_in, wrap(duml(dst, src, seq, 0x80, cset, cid, b"\x00")))
+        n["ack"] += 1
 
 
 class Phone:

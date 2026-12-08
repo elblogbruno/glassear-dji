@@ -131,6 +131,8 @@ def draw(_overlay, cr, _ts, _dur):
         text(cr, f"{T['lat']:.5f} {T['lon']:.5f}", w - 24, h - 24, 16, align="r")
     if b <= 15 and int(now * 2) % 2:
         text(cr, "BATERÍA BAJA", w / 2, h - 60, 30, RED, "c")
+    if T.get("rec") and int(now * 2) % 2:
+        text(cr, "● REC", w / 2, 130, 26, RED, "c")
 
 
 def fullscreen():
