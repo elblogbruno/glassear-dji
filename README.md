@@ -31,7 +31,7 @@ The RC-N1 controller is a USB host and expects an Android phone in **Android Ope
 ## Hardware
 
 - **Radxa Cubie A7Z** (Allwinner A733, Debian 11).
-- **Controller:** connected to the USB-C OTG port (`usbc0`) through a USB/PWR splitter, which provides power.
+- **Controller:** connected to the USB-C OTG port (`usbc0`) through a [Type-C USB/PWR splitter](https://es.aliexpress.com/item/1005005514513669.html) ("Type-C interface power distributor", about €5). The splitter powers the Radxa and passes the controller's data through.
 - **Optional:** an Android phone with DJI Fly on the Radxa's USB 3.0 port (passthrough mode). On the phone, set "USB controlled by: connected device".
 
 ## Usage

@@ -44,14 +44,25 @@ If it is missing, install those two packages from Radxa's repository (`radxa-rep
 
 ## 3. Wiring
 
+The splitter used is a [Type-C USB/PWR splitter](https://es.aliexpress.com/item/1005005514513669.html) ("Type-C interface power distributor", sold for the Raspberry Pi 4, about €5). It has three USB-C ports:
+
+| Splitter port | Connects to |
+|---|---|
+| Top (`RP14`) | Radxa USB-C OTG port (`usbc0`) |
+| `USB` | DJI RC-N1 controller (data) |
+| `PWR` | 5 V USB-C power supply |
+
 ```
-DJI RC-N1 ──USB-C──▶ [USB/PWR splitter: data] ──▶ Radxa USB-C OTG (usbc0)
-                     [USB/PWR splitter: power] ◀── 5 V power supply
+                      ┌──────────────────────┐
+Radxa usbc0 ◀──USB-C──┤ RP14                 │
+                      │      USB      PWR    │
+                      └───────┬────────┬─────┘
+             DJI RC-N1 ───────┘        └─────── 5 V power supply
 
 Android phone with DJI Fly (optional) ──▶ Radxa USB 3.0
 ```
 
-- The controller is the USB host. The Radxa's OTG port has no VBUS, so the splitter supplies power.
+- The controller is the USB host. The Radxa's OTG port has no VBUS output, so power comes from the splitter's `PWR` port.
 - **Phone:** in the phone's USB preferences notification, set "USB controlled by: **connected device**" and "Use USB for: **no data transfer**". If the phone ends up as host, unplug it and plug it back in.
 - ⚠️ **Do not write to `/sys/class/typec/port*/port_type`.** On this board it reboots the system.
 
