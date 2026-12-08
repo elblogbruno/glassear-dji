@@ -1,68 +1,70 @@
 # glassear-dji
 
-Vídeo en directo del **DJI Mini 2** en una **Radxa Cubie A7Z** con un HUD estilo FPV encima, sin la app de DJI.
-También funciona en modo passthrough: el móvil con DJI Fly sigue funcionando y la Radxa muestra el mismo vídeo a la vez.
+Live video from a **DJI Mini 2** on a **Radxa Cubie A7Z**, with an FPV-style telemetry HUD on top, and no DJI app needed.
+It also works in passthrough mode: a phone running DJI Fly keeps working while the Radxa shows the same feed.
 
 ![HUD](docs/hud1.jpg)
 
-## Cómo funciona
+**Installation:** see [docs/INSTALL.md](docs/INSTALL.md).
 
-El mando RC-N1 es host USB y espera un móvil Android en modo **Android Open Accessory (AOA)**.
-`aoa_gadget.py` hace que la Radxa se haga pasar por ese móvil con un gadget configfs + FunctionFS (18d1:2d00).
+## How it works
 
-- **Framing USB del mando:** `55 cc <canal> 57` + longitud le32. Canal `0x49` = DUML, `0x4A` = vídeo.
-- **Sin móvil:** hay que responder ACK a los paquetes DUML que lo piden, o el dron no manda vídeo.
-- **Pedir un fotograma IDR** (capturado de DJI Fly): DUML a `0x0e`, set `01` id `01`, payload `00 00000000 24000000 2400` dos veces y, un segundo después, lo mismo con `0x04`.
-- **Códec:** por defecto H.264 1280x720. Cuando DJI Fly se conecta, el dron pasa a H.265.
-- **Telemetría** (`telemetry.py`):
+The RC-N1 controller is a USB host and expects an Android phone in **Android Open Accessory (AOA)** mode.
+`aoa_gadget.py` makes the Radxa impersonate that phone with a configfs + FunctionFS gadget (18d1:2d00).
 
-  | Paquete DUML | Contenido |
+- **Controller USB framing:** `55 cc <channel> 57` + le32 length. Channel `0x49` = DUML, `0x4A` = video.
+- **With no phone attached:** the DUML packets that request an ACK must be ACKed, or the drone sends no video.
+- **Requesting an IDR frame** (captured from DJI Fly): DUML to `0x0e`, set `01` id `01`, payload `00 00000000 24000000 2400` sent twice, then the same with `0x04` one second later.
+- **Codec:** H.264 1280x720 by default. Once DJI Fly connects, the drone switches to H.265.
+- **Telemetry** (`telemetry.py`):
+
+  | DUML packet | Contents |
   |---|---|
-  | `03/43` | OSD: posición, altura, velocidades, actitud, modo, GPS |
-  | `03/44` | Punto de casa |
-  | `0d/02` | Batería: mV, mA, % |
-  | `09/08` | Señal |
-  | `06/1e` | Batería del mando |
+  | `03/43` | OSD: position, height, speeds, attitude, flight mode, GPS |
+  | `03/44` | Home point |
+  | `0d/02` | Battery: mV, mA, % |
+  | `09/08` | Link quality |
+  | `06/1e` | Controller battery |
 
-- **Visor** (`hud.py`): GStreamer con decodificación por hardware (OMX/Cedar). El HUD se dibuja con cairo y se escala a pantalla completa por Xv.
+- **Viewer** (`hud.py`): GStreamer with hardware decoding (OMX/Cedar VPU). The HUD is drawn with cairo, and Xv scales the image to fullscreen.
 
 ## Hardware
 
-- Radxa Cubie A7Z (Allwinner A733, Debian 11). El mando va al USB-C OTG (`usbc0`) a través de un splitter USB/PWR, que da la alimentación.
-- Opcional: móvil Android con DJI Fly en el USB 3.0 de la Radxa (modo passthrough). En el móvil, "USB controlado por: dispositivo conectado".
+- **Radxa Cubie A7Z** (Allwinner A733, Debian 11).
+- **Controller:** connected to the USB-C OTG port (`usbc0`) through a USB/PWR splitter, which provides power.
+- **Optional:** an Android phone with DJI Fly on the Radxa's USB 3.0 port (passthrough mode). On the phone, set "USB controlled by: connected device".
 
-## Uso
+## Usage
 
 ```sh
-sudo /home/radxa/start.sh   # gadget en modo passthrough + HUD (se relanza al cambiar de códec)
+sudo /home/radxa/start.sh   # gadget in passthrough mode + HUD (restarts by itself when the codec changes)
 ```
 
-Por partes:
+To start the pieces separately:
 
 ```sh
-sudo sh -c "cd /home/radxa; UDC=4100000.udc-controller python3 aoa_gadget.py"   # PROXY=1 para el móvil
+sudo sh -c "cd /home/radxa; UDC=4100000.udc-controller python3 aoa_gadget.py"   # add PROXY=1 for the phone
 sudo DISPLAY=:0 XAUTHORITY=$(ls /var/run/sddm/*) python3 hud.py
 ```
 
-El modo passthrough necesita `/home/radxa/rc_strings.json`, con las cadenas AOA que manda el mando. Se guarda la primera vez que el mando se conecta a la Radxa sin móvil. Contiene el número de serie del mando, así que no está en el repositorio.
+`/tmp/dji_cmd` accepts commands, one per line:
+- `dst type set id [payload_hex]`: send a raw DUML packet.
+- `iframe`: request an IDR frame.
 
-`/tmp/dji_cmd` acepta comandos, uno por línea: `dst type set id [payload_hex]`, `iframe` (pedir IDR).
+## Files
 
-## Archivos
-
-| Archivo | Qué hace |
+| File | Purpose |
 |---|---|
-| `aoa_gadget.py` | Gadget AOA, parser del protocolo del mando, ACKs, vídeo a `/tmp/dji_video`, passthrough al móvil |
-| `telemetry.py` | Decodifica la telemetría DUML a `/tmp/dji_telemetry.json` (`python3 telemetry.py` ejecuta la autocomprobación) |
-| `hud.py` | Visor a pantalla completa con el HUD |
-| `start.sh` | Arranca todo |
-| `view.sh` | Visor simple, sin HUD (decodificación por software, H.265) |
-| `spspps.py` | Generador de SPS/PPS H.264 (experimento; ya no hace falta) |
+| `aoa_gadget.py` | AOA gadget, controller protocol parser, ACKs, video to `/tmp/dji_video`, phone passthrough |
+| `telemetry.py` | Decodes DUML telemetry into `/tmp/dji_telemetry.json`. `python3 telemetry.py` runs a self-check. |
+| `hud.py` | Fullscreen viewer with the HUD |
+| `start.sh` | Starts everything |
+| `view.sh` | Simple viewer without the HUD (software decoding, H.265) |
+| `spspps.py` | H.264 SPS/PPS generator (an experiment, no longer needed) |
 
-## Pendiente
+## To do
 
-- Autoarranque con systemd.
-- El offset del porcentaje de batería (`0d/02`, byte 26) está deducido a partir de capturas, no documentado.
-- Falta verificar el tiempo de vuelo.
+- The battery percentage offset (`0d/02`, byte 26) was inferred from captures; it is not documented anywhere.
+- Flight time is not verified.
 
-Proyecto de investigación personal. No está afiliado a DJI.
+Personal research project. Not affiliated with DJI.
